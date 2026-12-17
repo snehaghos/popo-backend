@@ -1,6 +1,24 @@
 import { Request } from "express";
 
-export type Role = "pet_owner" | "admin" | "job_seeker" | "ambulance_provider";
+export type Role =
+  | "pet_owner"
+  | "pet_care_provider"
+  | "ambulance_provider"
+  | "job_seeker"
+  | "employer"
+  | "admin";
+
+export const ALL_ROLES: Role[] = [
+  "pet_owner",
+  "pet_care_provider",
+  "ambulance_provider",
+  "job_seeker",
+  "employer",
+  "admin",
+];
+
+export type ApplicationType = "pet_care" | "ambulance" | "employer";
+export type ApplicationStatus = "pending" | "under_review" | "approved" | "rejected" | "suspended";
 
 export interface TokenPayload {
   _id: string;

@@ -13,6 +13,8 @@ import jobRoutes from "./routes/jobRoutes";
 import ambulanceRoutes from "./routes/ambulanceRoutes";
 import adminRoutes from "./routes/adminRoutes";
 import chatRoutes from "./routes/chatRoutes";
+import providerRoutes from "./routes/providerRoutes";
+import emergencyRoutes from "./routes/emergencyRoutes";
 
 const allowedOrigins = (process.env.CORS_ORIGINS || "http://localhost:5173,http://localhost:3000")
   .split(",")
@@ -47,6 +49,8 @@ export function createApp() {
   app.use("/api/connect", connectRoutes);
   app.use("/api/pharmacy", pharmacyRoutes);
   app.use("/api", jobRoutes);
+  app.use("/api/providers", providerRoutes);
+  app.use("/api/emergency-contacts", emergencyRoutes);
   app.use("/api/ambulance", ambulanceRoutes);
   app.use("/api/admin", adminRoutes);
   app.use("/api/chat", chatRoutes);

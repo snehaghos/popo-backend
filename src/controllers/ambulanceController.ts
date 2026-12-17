@@ -1,26 +1,223 @@
 import { Response } from "express";
-import { AuthRequest } from "../types";
+import { AuthRequest, Doc } from "../types";
 import { store } from "../store";
-import { ownerId } from "../middleware/auth";
+import { hasOpenApplication, resolveApplicantUser } from "../utils/accounts";
 
-export async function createApplication(req: AuthRequest, res: Response) {
-  const { businessName, contactPerson, phoneNumber, licenseNumber, services } = req.body ?? {};
-  if (!businessName || !contactPerson || !phoneNumber || !licenseNumber) {
-    return res.status(400).json({ message: "Business name, contact person, phone and license number are required" });
-  }
-  if (!Array.isArray(services) || services.length === 0) {
-    return res.status(400).json({ message: "Pick at least one service" });
-  }
-  const application = await store().create("ambulanceApplications", {
-    ...req.body,
-    ownerId: ownerId(req),
-    status: "pending",
-  });
-  return res.status(201).json(application);
+/* --------------------------- Public discovery --------------------------- */
+
+export async function listApprovedAmbulanceProviders(_req: AuthRequest, res: Response) {
+  const profiles = await store().list("ambulanceProfiles");
+  return res.json(
+    profiles
+      .filter((p) => p.status === "approved")
+      .map((p) => ({
+        _id: p._id,
+        organizationName: p.organizationName,
+        coverageArea: p.coverageArea,
+        operatingHours: p.operatingHours,
+        emergencyContact: p.emergencyContact,
+        pricing: p.pricing ?? "",
+      })),
+  );
 }
 
-export async function listApplications(req: AuthRequest, res: Response) {
-  const scope = ownerId(req);
-  const applications = (await store().list("ambulanceApplications")).filter((a) => a.ownerId === scope);
-  return res.json(applications);
+/* ------------------------- Partnership application ----------------------- */
+
+export async function createApplication(req: AuthRequest, res: Response) {
+  const body = req.body ?? {};
+  const organizationName = String(body.organizationName ?? body.businessName ?? "").trim();
+  const contactPerson = String(body.contactPerson ?? "").trim();
+  const email = String(body.email ?? "").trim();
+  const phone = String(body.phone ?? body.phoneNumber ?? "").trim();
+  const address = String(body.address ?? "").trim();
+  const coverageArea = String(body.coverageArea ?? "").trim();
+  const operatingHours = String(body.operatingHours ?? "").trim();
+  const emergencyContact = String(body.emergencyContact ?? body.emergencyPhone ?? "").trim();
+
+  if (!organizationName || !contactPerson || !email || !phone || !address) {
+    return res.status(400).json({ message: "Organization name, contact person, email, phone and business address are required" });
+  }
+  if (!coverageArea) {
+    return res.status(400).json({ message: "Service coverage area is required" });
+  }
+
+  const account = await resolveApplicantUser({
+    userId: req.user?._id,
+    name: contactPerson,
+    email,
+    phone,
+    password: body.password,
+  });
+  if (!account.ok) return res.status(account.status).json({ message: account.message });
+
+  const existing = await hasOpenApplication(account.user._id, "ambulance");
+  if (existing) return res.status(409).json({ message: "You already have an ambulance provider application" });
+
+  const data = {
+    organizationName,
+    contactPerson,
+    email,
+    phone,
+    address,
+    coverageArea,
+    vehicleDetails: String(body.vehicleDetails ?? "").trim(),
+    vehicleCount: Math.max(0, Number(body.vehicleCount) || 0),
+    vehicleTypes: Array.isArray(body.vehicleTypes) ? body.vehicleTypes : [],
+    operatingHours,
+    emergencyContact,
+    services: Array.isArray(body.services) ? body.services : [],
+    pricing: String(body.pricing ?? "").trim(),
+    documents: Array.isArray(body.documents) ? body.documents : [],
+    description: String(body.description ?? "").trim(),
+    yearsInService: body.yearsInService ?? "",
+    certifications: String(body.certifications ?? "").trim(),
+    insurance: String(body.insurance ?? "").trim(),
+    website: String(body.website ?? "").trim(),
+  };
+
+  const application = await store().create("partnerApplications", {
+    type: "ambulance",
+    userId: account.user._id,
+    applicantEmail: account.user.email,
+    applicantName: contactPerson,
+    status: "pending",
+    data,
+    submittedAt: new Date().toISOString(),
+    reviewNote: "",
+  });
+
+  await store().create("ambulanceProfiles", {
+    ...data,
+    userId: account.user._id,
+    applicationId: application._id,
+    status: "pending",
+    available: false,
+    rating: 0,
+    reviewCount: 0,
+  });
+
+  return res.status(201).json({
+    message: "Application submitted. POPO admin will review it soon.",
+    application,
+    accountCreated: account.created,
+  });
+}
+
+/* --------------------- Ambulance provider dashboard ---------------------- */
+
+async function findAmbulanceProfile(req: AuthRequest): Promise<Doc | null> {
+  const userId = req.user!._id;
+  let profile = await store().findOne("ambulanceProfiles", (p) => p.userId === userId);
+  if (!profile) {
+    const app = await store().findOne("partnerApplications", (a) => a.userId === userId && a.type === "ambulance");
+    if (app) profile = await store().findOne("ambulanceProfiles", (p) => p.applicationId === app._id);
+  }
+  return profile;
+}
+
+export async function getProfile(req: AuthRequest, res: Response) {
+  const profile = await findAmbulanceProfile(req);
+  if (!profile) return res.status(404).json({ message: "Ambulance profile not found" });
+  return res.json(profile);
+}
+
+export async function updateProfile(req: AuthRequest, res: Response) {
+  const profile = await findAmbulanceProfile(req);
+  if (!profile) return res.status(404).json({ message: "Ambulance profile not found" });
+  const body = req.body ?? {};
+  const allowed = [
+    "organizationName",
+    "contactPerson",
+    "phone",
+    "address",
+    "coverageArea",
+    "operatingHours",
+    "emergencyContact",
+    "pricing",
+    "description",
+    "available",
+  ];
+  const patch: Record<string, any> = {};
+  for (const key of allowed) if (key in body) patch[key] = body[key];
+  const updated = await store().update("ambulanceProfiles", profile._id, patch);
+  return res.json(updated);
+}
+
+export async function listVehicles(req: AuthRequest, res: Response) {
+  const vehicles = await store().list("ambulanceVehicles");
+  return res.json(vehicles.filter((v) => v.providerId === req.user!._id));
+}
+
+export async function createVehicle(req: AuthRequest, res: Response) {
+  const { name, vehicleType, registrationNumber, capacity, available } = req.body ?? {};
+  if (!name || !vehicleType) return res.status(400).json({ message: "Vehicle name and type are required" });
+  const vehicle = await store().create("ambulanceVehicles", {
+    providerId: req.user!._id,
+    name: String(name).trim(),
+    vehicleType: String(vehicleType).trim(),
+    registrationNumber: String(registrationNumber ?? "").trim(),
+    capacity: String(capacity ?? "").trim(),
+    available: available !== false,
+  });
+  return res.status(201).json(vehicle);
+}
+
+export async function updateVehicle(req: AuthRequest, res: Response) {
+  const vehicle = await store().get("ambulanceVehicles", String(req.params.id));
+  if (!vehicle || vehicle.providerId !== req.user!._id) return res.status(404).json({ message: "Vehicle not found" });
+  const body = req.body ?? {};
+  const patch: Record<string, any> = {};
+  for (const key of ["name", "vehicleType", "registrationNumber", "capacity", "available"]) {
+    if (key in body) patch[key] = body[key];
+  }
+  const updated = await store().update("ambulanceVehicles", vehicle._id, patch);
+  return res.json(updated);
+}
+
+export async function deleteVehicle(req: AuthRequest, res: Response) {
+  const vehicle = await store().get("ambulanceVehicles", String(req.params.id));
+  if (!vehicle || vehicle.providerId !== req.user!._id) return res.status(404).json({ message: "Vehicle not found" });
+  await store().remove("ambulanceVehicles", vehicle._id);
+  return res.json({ message: "Vehicle removed" });
+}
+
+export async function listRequests(req: AuthRequest, res: Response) {
+  const requests = await store().list("ambulanceRequests");
+  return res.json(
+    requests
+      .filter((r) => r.providerId === req.user!._id)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
+  );
+}
+
+export async function updateRequestStatus(req: AuthRequest, res: Response) {
+  const request = await store().get("ambulanceRequests", String(req.params.id));
+  if (!request || request.providerId !== req.user!._id) return res.status(404).json({ message: "Request not found" });
+  const status = String(req.body?.status ?? "");
+  if (!["accepted", "declined", "completed", "cancelled"].includes(status)) {
+    return res.status(400).json({ message: "Invalid request status" });
+  }
+  const updated = await store().update("ambulanceRequests", request._id, { status });
+  return res.json(updated);
+}
+
+export async function getOverview(req: AuthRequest, res: Response) {
+  const userId = req.user!._id;
+  const [vehicles, requests, profile] = await Promise.all([
+    store().list("ambulanceVehicles"),
+    store().list("ambulanceRequests"),
+    findAmbulanceProfile(req),
+  ]);
+  const ownVehicles = vehicles.filter((v) => v.providerId === userId);
+  const ownRequests = requests.filter((r) => r.providerId === userId);
+  const completed = ownRequests.filter((r) => r.status === "completed");
+  return res.json({
+    vehicles: ownVehicles.length,
+    availableVehicles: ownVehicles.filter((v) => v.available !== false).length,
+    totalRequests: ownRequests.length,
+    pendingRequests: ownRequests.filter((r) => r.status === "pending").length,
+    completedRequests: completed.length,
+    revenue: completed.reduce((sum, r) => sum + (Number(r.price) || 0), 0),
+    pricing: profile?.pricing ?? "",
+  });
 }
