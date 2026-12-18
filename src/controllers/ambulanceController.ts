@@ -2,6 +2,7 @@ import { Response } from "express";
 import { AuthRequest, Doc } from "../types";
 import { store } from "../store";
 import { hasOpenApplication, resolveApplicantUser } from "../utils/accounts";
+import { issueTokens, publicUser } from "./authController";
 
 /* --------------------------- Public discovery --------------------------- */
 
@@ -12,6 +13,7 @@ export async function listApprovedAmbulanceProviders(_req: AuthRequest, res: Res
       .filter((p) => p.status === "approved")
       .map((p) => ({
         _id: p._id,
+        userId: p.userId,
         organizationName: p.organizationName,
         coverageArea: p.coverageArea,
         operatingHours: p.operatingHours,
@@ -96,10 +98,23 @@ export async function createApplication(req: AuthRequest, res: Response) {
     reviewCount: 0,
   });
 
+  // Sign the applicant in so they can track their review status right away.
+  const tokens = await issueTokens(account.user);
+  res.cookie("refreshToken", tokens.refreshToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: "/",
+  });
+
   return res.status(201).json({
     message: "Application submitted. POPO admin will review it soon.",
     application,
     accountCreated: account.created,
+    accessToken: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
+    user: publicUser(account.user),
   });
 }
 
@@ -199,6 +214,48 @@ export async function updateRequestStatus(req: AuthRequest, res: Response) {
   }
   const updated = await store().update("ambulanceRequests", request._id, { status });
   return res.json(updated);
+}
+
+/* --------------------- Pet owner transport requests --------------------- */
+
+export async function createTransportRequest(req: AuthRequest, res: Response) {
+  const body = req.body ?? {};
+  const providerId = String(body.providerId ?? "").trim();
+  const petName = String(body.petName ?? "").trim();
+  const pickup = String(body.pickup ?? "").trim();
+  const dropoff = String(body.dropoff ?? "").trim();
+  const phone = String(body.phone ?? "").trim();
+
+  if (!providerId || !petName || !pickup || !dropoff || !phone) {
+    return res.status(400).json({ message: "Provider, pet name, pickup, dropoff and contact phone are required" });
+  }
+  const profile = await store().findOne("ambulanceProfiles", (p) => p.userId === providerId || p._id === providerId);
+  if (!profile || profile.status !== "approved") {
+    return res.status(400).json({ message: "This ambulance provider is not approved yet" });
+  }
+  const request = await store().create("ambulanceRequests", {
+    providerId: profile.userId,
+    providerName: profile.organizationName,
+    ownerId: req.user!._id,
+    requesterName: req.user ? String(req.body?.requesterName ?? "") : "",
+    petName,
+    pickup,
+    dropoff,
+    phone,
+    notes: String(body.notes ?? "").trim(),
+    status: "pending",
+    price: 0,
+  });
+  return res.status(201).json(request);
+}
+
+export async function listMyTransportRequests(req: AuthRequest, res: Response) {
+  const requests = await store().list("ambulanceRequests");
+  return res.json(
+    requests
+      .filter((r) => r.ownerId === req.user!._id)
+      .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? ""))),
+  );
 }
 
 export async function getOverview(req: AuthRequest, res: Response) {

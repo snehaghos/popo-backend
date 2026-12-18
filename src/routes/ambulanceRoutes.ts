@@ -1,11 +1,13 @@
 import { Router } from "express";
 import {
   createApplication,
+  createTransportRequest,
   createVehicle,
   deleteVehicle,
   getOverview,
   getProfile,
   listApprovedAmbulanceProviders,
+  listMyTransportRequests,
   listRequests,
   listVehicles,
   updateProfile,
@@ -19,6 +21,10 @@ const router = Router();
 /* Public */
 router.get("/providers", listApprovedAmbulanceProviders);
 router.post("/applications", optionalAuth, createApplication);
+
+/* Pet owner transport requests */
+router.post("/requests", authenticate, createTransportRequest);
+router.get("/requests/mine", authenticate, listMyTransportRequests);
 
 /* Approved ambulance provider dashboard */
 const provider = Router();

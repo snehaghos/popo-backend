@@ -1,9 +1,9 @@
 import { Router } from "express";
 import { createOrder, listOrders } from "../controllers/orderController";
-import { optionalAuth } from "../middleware/auth";
+import { authenticate } from "../middleware/auth";
 
 const router = Router();
-router.use(optionalAuth);
+router.use(authenticate);
 
 router.get("/", listOrders);
 router.post("/", createOrder);

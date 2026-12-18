@@ -40,6 +40,12 @@ export async function initStore(mongoUri?: string): Promise<Store> {
   await seedIfEmpty("owners", seedOwners);
   await seedIfEmpty("pharmacies", seedPharmacies);
   await seedIfEmpty("jobs", seedJobs);
+  // Make sure existing job boards get at least one internship role after an upgrade.
+  const existingJobs = await activeStore.list("jobs");
+  if (!existingJobs.some((job) => String(job.type ?? "").toLowerCase() === "internship")) {
+    const internships = seedJobs.filter((job) => job.type === "Internship");
+    for (const job of internships) await activeStore.create("jobs", job);
+  }
 
   // Starter pets for guests (shared demo scope).
   const demoPets = await activeStore.list("pets");

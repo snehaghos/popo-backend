@@ -15,6 +15,9 @@ import adminRoutes from "./routes/adminRoutes";
 import chatRoutes from "./routes/chatRoutes";
 import providerRoutes from "./routes/providerRoutes";
 import emergencyRoutes from "./routes/emergencyRoutes";
+import subscriptionRoutes from "./routes/subscriptionRoutes";
+import reminderRoutes from "./routes/reminderRoutes";
+import donationRoutes from "./routes/donationRoutes";
 
 const allowedOrigins = (process.env.CORS_ORIGINS || "http://localhost:5173,http://localhost:3000")
   .split(",")
@@ -51,6 +54,9 @@ export function createApp() {
   app.use("/api", jobRoutes);
   app.use("/api/providers", providerRoutes);
   app.use("/api/emergency-contacts", emergencyRoutes);
+  app.use("/api/subscription", subscriptionRoutes);
+  app.use("/api/reminders", reminderRoutes);
+  app.use("/api/donations", donationRoutes);
   app.use("/api/ambulance", ambulanceRoutes);
   app.use("/api/admin", adminRoutes);
   app.use("/api/chat", chatRoutes);

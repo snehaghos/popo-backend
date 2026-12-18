@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   applyAsEmployer,
   applyToJob,
+  downloadResume,
   createEmployerJob,
   deleteEmployerJob,
   getEmployerProfile,
@@ -33,6 +34,7 @@ router.post("/careers/employer/applications", optionalAuth, applyAsEmployer);
 /* Job applications (job seeker) */
 router.get("/applications", authenticate, authorizeRoles("job_seeker"), listApplications);
 router.post("/applications", authenticate, authorizeRoles("job_seeker"), applyToJob);
+router.get("/applications/:id/resume", authenticate, downloadResume);
 
 /* Job seeker dashboard */
 const seeker = Router();

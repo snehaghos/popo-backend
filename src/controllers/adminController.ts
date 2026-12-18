@@ -114,6 +114,66 @@ export async function reviewApplication(req: AuthRequest, res: Response) {
   return res.json({ message: `Application marked as ${status.replace("_", " ")}`, application: updated });
 }
 
+/* ----------------------- Careers administration ------------------------- */
+
+export async function listAllJobs(_req: AuthRequest, res: Response) {
+  const jobs = await store().list("jobs");
+  return res.json(jobs.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? ""))));
+}
+
+export async function listJobApplications(_req: AuthRequest, res: Response) {
+  const [applications, profiles, users, jobs] = await Promise.all([
+    store().list("jobApplications"),
+    store().list("jobSeekerProfiles"),
+    store().list("users"),
+    store().list("jobs"),
+  ]);
+  return res.json(
+    applications
+      .map((a) => {
+        const profile = profiles.find((p) => p.userId === a.applicantUserId);
+        const user = users.find((u) => u._id === a.applicantUserId);
+        const job = jobs.find((j) => j._id === a.jobId);
+        const { resumeData, ...rest } = a;
+        return {
+          ...rest,
+          hasResume: Boolean(resumeData),
+          jobTitle: a.jobTitle || job?.title || "Job",
+          company: a.company || job?.company || "",
+          jobType: job?.type || "",
+          candidate: {
+            name: profile?.fullName || a.applicantName || user?.name || "Candidate",
+            email: user?.email || a.applicantEmail || "",
+            phone: profile?.phone || user?.phone || a.applicantPhone || "",
+            headline: profile?.headline || a.applicantHeadline || "",
+            location: profile?.location || "",
+            qualifications: profile?.qualifications || "",
+            experience: profile?.experience || "",
+            skills: profile?.skills || "",
+            resumeName: a.resumeName || profile?.resumeName || "",
+          },
+        };
+      })
+      .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? ""))),
+  );
+}
+
+export async function updateJobApplicationStatus(req: AuthRequest, res: Response) {
+  const application = await store().get("jobApplications", String(req.params.id));
+  if (!application) return res.status(404).json({ message: "Application not found" });
+  const status = String(req.body?.status ?? "");
+  if (!["under_review", "shortlisted", "interview", "internship", "hired", "rejected"].includes(status)) {
+    return res.status(400).json({ message: "Invalid application status" });
+  }
+  const history = Array.isArray(application.history) ? application.history : [];
+  const updated = await store().update("jobApplications", application._id, {
+    status,
+    history: [...history, { status, at: new Date().toISOString() }],
+  });
+  const { resumeData, ...rest } = updated ?? application;
+  return res.json({ ...rest, hasResume: Boolean(resumeData) });
+}
+
 export async function listUsers(_req: AuthRequest, res: Response) {
   const users = await store().list("users");
   return res.json(

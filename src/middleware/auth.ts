@@ -1,6 +1,7 @@
 import { NextFunction, Response } from "express";
 import jwt from "jsonwebtoken";
 import type { AuthRequest, Role, TokenPayload } from "../types";
+import { store } from "../store";
 
 const ACCESS_SECRET = () => process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET || "dev-access-secret";
 export const REFRESH_SECRET = () => process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET || "dev-refresh-secret";
@@ -55,6 +56,21 @@ export function authorizeRoles(...roles: Role[]) {
     }
     next();
   };
+}
+
+/** Allow only users whose saved subscription is not the free plan. */
+export async function requirePremium(req: AuthRequest, res: Response, next: NextFunction) {
+  if (!req.user) return res.status(401).json({ message: "Access denied" });
+  try {
+    const user = await store().get("users", req.user._id);
+    const plan = user?.subscriptionPlan ?? "free";
+    if (!user || plan === "free") {
+      return res.status(403).json({ message: "This feature needs a POPO Premium plan" });
+    }
+    return next();
+  } catch {
+    return res.status(500).json({ message: "Server error" });
+  }
 }
 
 /** Owner scope key: the signed-in user id, or the shared demo scope for guests. */

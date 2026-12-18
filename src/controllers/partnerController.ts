@@ -6,6 +6,7 @@ import {
   hasOpenApplication,
   resolveApplicantUser,
 } from "../utils/accounts";
+import { issueTokens, publicUser } from "./authController";
 
 function sanitizeServices(services: Doc[], providerId: string) {
   return services.filter((s) => s.providerId === providerId);
@@ -121,10 +122,22 @@ export async function createProviderApplication(req: AuthRequest, res: Response)
     pricingNotes: "",
   });
 
+  const tokens = await issueTokens(account.user);
+  res.cookie("refreshToken", tokens.refreshToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: "/",
+  });
+
   return res.status(201).json({
     message: "Application submitted. POPO admin will review it soon.",
     application,
     accountCreated: account.created,
+    accessToken: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
+    user: publicUser(account.user),
   });
 }
 

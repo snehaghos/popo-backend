@@ -54,3 +54,29 @@ export async function listOrders(req: AuthRequest, res: Response) {
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   return res.json(orders);
 }
+
+/* ------------------------- Admin order management ------------------------ */
+
+export const ORDER_STATUSES = ["Processing", "Packed", "Shipped", "Delivered", "Cancelled"];
+
+export async function listAllOrders(_req: AuthRequest, res: Response) {
+  const orders = (await store().list("orders")).sort((a, b) =>
+    String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")),
+  );
+  return res.json(orders);
+}
+
+export async function updateOrderStatus(req: AuthRequest, res: Response) {
+  const order = await store().get("orders", String(req.params.id));
+  if (!order) return res.status(404).json({ message: "Order not found" });
+  const status = String(req.body?.status ?? "");
+  if (!ORDER_STATUSES.includes(status)) {
+    return res.status(400).json({ message: "Invalid order status" });
+  }
+  const history = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+  const updated = await store().update("orders", order._id, {
+    status,
+    statusHistory: [...history, { status, at: new Date().toISOString() }],
+  });
+  return res.json(updated);
+}

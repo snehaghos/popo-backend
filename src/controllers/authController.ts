@@ -22,6 +22,7 @@ export function publicUser(user: any) {
     phone: user.phone ?? "",
     role: user.role as Role,
     roles: userRoles(user),
+    subscriptionPlan: user.subscriptionPlan ?? "free",
   };
 }
 
@@ -169,6 +170,22 @@ export async function logout(req: AuthRequest, res: Response) {
   }
   res.clearCookie(REFRESH_COOKIE, { path: "/" });
   return res.json({ message: "Logged out" });
+}
+
+export async function updateProfile(req: AuthRequest, res: Response) {
+  if (!req.user) return res.status(401).json({ message: "Not signed in" });
+  const user = await store().get("users", req.user._id);
+  if (!user) return res.status(404).json({ message: "User not found" });
+  const { name, phone } = req.body ?? {};
+  const patch: Record<string, any> = {};
+  if (name !== undefined) {
+    const cleanName = String(name).trim();
+    if (!cleanName) return res.status(400).json({ message: "Name is required" });
+    patch.name = cleanName;
+  }
+  if (phone !== undefined) patch.phone = String(phone).trim();
+  const updated = await store().update("users", user._id, patch);
+  return res.json({ user: publicUser(updated ?? { ...user, ...patch }) });
 }
 
 export async function me(req: AuthRequest, res: Response) {
